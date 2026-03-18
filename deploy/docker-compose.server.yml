@@ -1,0 +1,72 @@
+version: "3.8"
+
+# Personal Server Docker Compose
+# Apps bind to localhost - access via Twingate only
+
+services:
+  test-portfolio-app:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: test-portfolio-app
+    restart: unless-stopped
+    # Bind to localhost only - Twingate provides access
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4o-mini}
+      - SECRET_KEY=${SECRET_KEY}
+      - DEBUG=false
+    env_file:
+      - .env.server
+    networks:
+      - test-portfolio-app_net
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    container_name: test-portfolio-app_redis
+    restart: unless-stopped
+    # Localhost only
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks:
+      - test-portfolio-app_net
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+  celery-worker:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: test-portfolio-app_celery
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    env_file:
+      - .env.server
+    networks:
+      - test-portfolio-app_net
+    command: celery -A app.tasks.celery_config.celery_app worker --loglevel=info --concurrency=2
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "50m"
+        max-file: "3"
+
+networks:
+  test-portfolio-app_net:
+    driver: bridge
+
+volumes:
+  redis_data:

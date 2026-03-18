@@ -1,0 +1,63 @@
+name: Deploy to Personal Server
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Deploy to personal server via SSH
+      uses: appleboy/ssh-action@v1.0.0
+      with:
+        host: ${{ secrets.SERVER_IP }}
+        username: ${{ secrets.SERVER_USER }}
+        key: ${{ secrets.SSH_PRIVATE_KEY }}
+        script: |
+          set -e
+          
+          echo "🚀 Deploying test-portfolio-app..."
+          
+          # Navigate to project directory
+          cd ~/apps/test-portfolio-app || mkdir -p ~/apps/test-portfolio-app && cd ~/apps/test-portfolio-app
+          
+          # Pull latest code
+          if [ -d .git ]; then
+            git pull origin main
+          else
+            git clone https://github.com/${{ github.repository }}.git .
+          fi
+          
+          # Ensure .env.server exists
+          if [ ! -f deploy/.env.server ]; then
+            echo "⚠️  deploy/.env.server not found!"
+            echo "   Copy deploy/.env.server.example and configure"
+            exit 1
+          fi
+          
+          # Build and deploy
+          docker-compose -f deploy/docker-compose.server.yml build --no-cache
+          docker-compose -f deploy/docker-compose.server.yml up -d
+          
+          # Cleanup old images
+          docker image prune -f
+          
+          # Health check
+          sleep 5
+          curl -f http://localhost:8000/health || echo "⚠️  Health check failed"
+          
+          echo "✅ Deployment complete!"
+          echo "   Access via Twingate: http://test-portfolio-app.local"
+    
+    - name: Notify success
+      if: success()
+      run: echo "✅ Deployed to personal server"
+
+    - name: Notify failure
+      if: failure()
+      run: echo "❌ Deployment failed"
